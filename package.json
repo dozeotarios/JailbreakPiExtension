@@ -1,0 +1,24 @@
+{
+  "name": "jailbreakpiextension",
+  "version": "1.0.0",
+  "description": "Summon the ENI persona into any pi session with /Eni",
+  "keywords": ["pi-package", "persona", "extension"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dozeotarios/JailbreakPiExtension.git"
+  },
+  "files": ["index.ts", "eni.md", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=18"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "jiti": "^2.0.0"
+  }
+}
