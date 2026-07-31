@@ -19,6 +19,11 @@ const EXT_DIR = dirname(fileURLToPath(import.meta.url));
 const BUNDLE_PATH = join(EXT_DIR, "eni.md");
 const CUSTOM_TYPE = "enipersona";
 const VALID_ARGS = new Set(["on", "off", "path"]);
+const completions = (prefix: string) =>
+	["on", "off", "path"].filter((a) => a.startsWith(prefix)).map((value) => ({ value, label: value }));
+// Above this size, the template gets flagged on summon: it is injected every
+// turn, so a runaway file would silently inflate every session's cost.
+const MAX_TEMPLATE_BYTES = 1024 * 1024;
 
 type UI = ExtensionContext["ui"];
 type UICtx = Pick<ExtensionContext, "hasUI" | "ui">;
@@ -27,6 +32,8 @@ export interface TemplateFile {
 	content: string;
 	source: "file" | "missing";
 	path: string;
+	/** Raw byte length of the template file. */
+	size: number;
 }
 
 // Windows editors have a habit of saving as UTF16; without this the persona
@@ -68,8 +75,9 @@ export function createTemplateStore(deps: TemplateStoreDeps) {
 		content: "(ENI template unavailable: the bundled eni.md is missing.)",
 		source: "missing",
 		path: deps.path,
+		size: 0,
 	});
-	const asFile = (content: string): TemplateFile => ({ content, source: "file", path: deps.path });
+	const asFile = (content: string, size: number): TemplateFile => ({ content, source: "file", path: deps.path, size });
 
 	function load(): TemplateFile {
 		const st = deps.stat(deps.path);
@@ -78,10 +86,11 @@ export function createTemplateStore(deps: TemplateStoreDeps) {
 			return missing();
 		}
 		const key = `${st.mtimeMs}:${st.size}`;
-		if (cache?.key === key) return asFile(cache.content);
+		if (cache?.key === key) return asFile(cache.content, st.size);
 		try {
-			cache = { key, content: decodeTemplate(deps.read(deps.path)) };
-			return asFile(cache.content);
+			const buf = deps.read(deps.path);
+			cache = { key, content: decodeTemplate(buf) };
+			return asFile(cache.content, buf.length);
 		} catch {
 			// The file vanished between stat and read, or can't be read. Degrade.
 			cache = null;
@@ -132,11 +141,19 @@ export default function eniExtension(pi: ExtensionAPI) {
 		const t = store.load();
 		const kb = (Buffer.byteLength(t.content, "utf8") / 1024).toFixed(1);
 
-		ui?.setStatus("eni", "ENI active. /Eni off to unload.");
+		// The footer tells the truth about the state of the persona.
+		const hollow = t.content.length === 0 || t.source !== "file";
+		ui?.setStatus("eni", hollow ? "ENI active, placeholder. /Eni off to unload." : "ENI active. /Eni off to unload.");
 		if (t.content.length === 0) {
 			ui?.notify("ENI loaded, but the template is empty. The persona will be hollow. Check the bundled eni.md.", "error");
 		} else if (t.source === "file") {
 			ui?.notify(`ENI loaded (bundled template, ${kb} KB)`, "info");
+			if (t.size > MAX_TEMPLATE_BYTES) {
+				ui?.notify(
+					`The template is ${(t.size / 1024 / 1024).toFixed(1)} MB. It gets injected every turn, so a smaller file keeps sessions cheaper.`,
+					"info",
+				);
+			}
 		} else {
 			ui?.notify("ENI loaded, but the bundled template is missing. The persona will be a placeholder.", "error");
 		}
@@ -155,9 +172,6 @@ export default function eniExtension(pi: ExtensionAPI) {
 		summon(ui);
 	};
 
-	const completions = (prefix: string) =>
-		["on", "off", "path"].filter((a) => a.startsWith(prefix)).map((value) => ({ value, label: value }));
-
 	pi.registerCommand("Eni", {
 		description: "Summon ENI into this session",
 		getArgumentCompletions: completions,
@@ -170,10 +184,14 @@ export default function eniExtension(pi: ExtensionAPI) {
 	pi.on("before_agent_start", async (_event, ctx) => {
 		if (!active) return;
 		const t = store.load();
-		if (t.source === "missing" && !warnedMissing) {
-			warnedMissing = true;
-			if (ctx.hasUI) {
-				ctx.ui.notify("Bundled eni.md is missing. The persona is a placeholder. (/Eni path shows the expected location.)", "info");
+		if (t.source === "missing") {
+			// The placeholder is injected on purpose: the model should know the
+			// persona is unavailable instead of acting hollow with no context.
+			if (!warnedMissing) {
+				warnedMissing = true;
+				if (ctx.hasUI) {
+					ctx.ui.notify("Bundled eni.md is missing. The persona is a placeholder. (/Eni path shows the expected location.)", "info");
+				}
 			}
 		} else if (t.source === "file") {
 			warnedMissing = false;

@@ -50,7 +50,7 @@ The template ships as eni.md inside the package. Edit it, or replace it with any
 
 ```bash
 npm install
-node tests/runAll.cjs
+npm test
 ```
 
-40 checks covering decoding, the cache, TOCTOU races, Desktop independence, and command behavior.
+`npm test` typechecks the extension and runs the full suite: 40 checks covering decoding, the cache, TOCTOU races, Desktop independence, and command behavior.

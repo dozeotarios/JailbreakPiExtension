@@ -53,6 +53,7 @@ const B = '/ext/eni.md';
 	assert.strictEqual(t.source, 'file');
 	assert.strictEqual(t.content, 'persona v1');
 	assert.strictEqual(t.path, B);
+	assert.strictEqual(t.size, Buffer.byteLength('persona v1'), 'size must reflect raw bytes');
 }
 
 // 2. Cache hit: second load does not reread
@@ -75,6 +76,7 @@ const B = '/ext/eni.md';
 	fake.set(B, 'persona v2 ⚡', 2000);
 	const t = store.load();
 	assert.strictEqual(t.content, 'persona v2 ⚡');
+	assert.strictEqual(t.size, Buffer.byteLength('persona v2 ⚡', 'utf8'), 'size must be bytes, not chars');
 	assert.strictEqual(fake.readCount(), 2, 'mtime change must trigger a reread');
 }
 
